@@ -11,6 +11,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script>
+  // Reading ticks are saved per address, so always use the https one.
+  if (location.protocol === 'http:' && location.hostname === 'syllabi.anshumansahoo.com') {
+    location.replace(location.href.replace(/^http:/, 'https:'));
+  }
   // Apply a saved theme before the page paints.
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -113,6 +117,18 @@
   .prose .permalink { margin-left: .4rem; font: 400 .9rem var(--sans); text-decoration: none; opacity: 0; }
   .prose :is(h2, h3):hover .permalink, .prose .permalink:focus { opacity: .7; }
 
+  /* Reading checklist */
+  .progress { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-top: 1rem; font-size: .9rem; }
+  .progress progress { flex: 1 1 8rem; max-width: 16rem; height: .6rem; accent-color: var(--accent); }
+  .progress small { flex-basis: 100%; color: var(--muted); }
+  .prose ul.checklist, .prose ol.checklist { list-style: none; }
+  .prose .checklist li { position: relative; }
+  .prose .checklist input { position: absolute; left: -1.5rem; top: .3em; width: 1rem; height: 1rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .prose .checklist li.done { color: var(--muted); }
+  .toc .count { float: right; margin-left: .5rem; font-variant-numeric: tabular-nums; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:disabled:hover { border-color: var(--line); color: var(--ink); }
+
   /* Search results */
   .results h2 { font-size: 1.2rem; margin: 1.75rem 0 .5rem; }
   .results ul { list-style: none; margin: 0; padding: 0; max-width: 52rem; }
@@ -138,7 +154,7 @@
     :root, :root[data-theme="dark"], :root:not([data-theme="light"]) {
       --bg: #fff; --surface: #fff; --ink: #000; --muted: #444; --line: #bbb; --accent: #000; --accent-soft: #ddd;
     }
-    .topbar, .toc, .back, .actions, footer, .find, .permalink { display: none !important; }
+    .topbar, .toc, .back, .actions, .progress, footer, .find, .permalink { display: none !important; }
     .print-only { display: block; font-size: .8rem; color: var(--muted); }
     .course { display: block; }
     .prose { max-width: none; font-size: 11pt; }
@@ -183,8 +199,14 @@
      entry here. "slug" becomes the shareable link: /#/slug
      "group" is the home page heading it appears under; headings appear in
      the order they are first used.
+     "checklist: true" lets students tick off readings. Ticks stay in their
+     own browser.
      ------------------------------------------------------------------ */
   const COURSES = [
+    { slug: 'information-technology-law', group: 'Current semester · January–April 2027', file: 'IT-Law.md', title: 'Information Technology Law',
+      blurb: 'How Indian law governs information technology: the IT Act, 2000, cyber offences, electronic evidence, data protection and AI.', kind: 'BA/BBA LLB, Sem VIII', checklist: true },
+    { slug: 'comparative-investment-law', group: 'Current semester · January–April 2027', file: 'Comparative-Investment-Law.md', title: 'Comparative Investment Law',
+      blurb: 'Domestic and foreign investment law in India, compared with the USA, UK, EU, China, Singapore and Japan.', kind: 'LL.M. (Corporate Law), Sem II', checklist: true },
     { slug: 'corporate-law', group: 'Business and markets', file: 'Corporate-Law.md', title: 'Corporate Law',
       blurb: 'The fundamental concepts of corporate law, from the theory of the firm to insolvency and governance.' },
     { slug: 'ip-and-competition-law', group: 'Business and markets', file: 'IP-and-Competition-Law.md', title: 'Intellectual Property and Competition Law',
@@ -225,7 +247,7 @@
   const clean = s => s.replace(/\s+/g, ' ').trim();
   const slugify = s => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'section';
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const metaLine = b => [b.modules && plural(b.modules, 'module'), b.readings && plural(b.readings, 'reading')].filter(Boolean).join(' · ');
+  const metaLine = b => [b.modules && plural(b.modules, b.unit), b.readings && plural(b.readings, 'reading')].filter(Boolean).join(' · ');
   const external = a => { a.target = '_blank'; a.rel = 'noopener'; };
 
   /* Tidy Markdown pasted from word processors ("o" bullets, stray indentation
@@ -268,7 +290,7 @@
   function build(course, markdown) {
     const root = el('div');
     root.innerHTML = marked.parse(normalize(markdown));
-    const isModule = t => /^module\s+([ivxl]+|\d+)\b/i.test(t);
+    const isModule = t => /^(module|topic)\s+([ivxl]+|\d+)\b/i.test(t);
     const headings = () => [...root.querySelectorAll('h1,h2,h3,h4,h5,h6')];
 
     const first = root.firstElementChild;
@@ -280,9 +302,9 @@
       const h = node.tagName.match(/^H(\d)$/);
       if (h) {
         if (level !== null && +h[1] <= level) level = null;
-        if (level === null && /reading|source|resource/i.test(node.textContent)) {
+        if (level === null && /reading|source|resource|text ?books/i.test(node.textContent)) {
           level = +h[1];
-          findable = /reading|source/i.test(node.textContent);
+          findable = /reading|source|text ?books/i.test(node.textContent);
         }
       } else if (level !== null && /^(UL|OL)$/.test(node.tagName)) {
         node.classList.add('readings');
@@ -294,13 +316,14 @@
     const moduleLevels = headings().filter(h => isModule(clean(h.textContent))).map(h => +h.tagName[1]);
     const sectionLevel = Math.max(2, ...moduleLevels);
     const toc = [], used = new Map();
-    let modules = 0;
+    let modules = 0, unit = 'module';
     for (const old of headings()) {
       const text = titleCase(clean(old.textContent).replace(/\s*:$/, ''));
       const isContainer = /^(tentative )?course modules$/i.test(text);
       const isSection = isModule(text) || (+old.tagName[1] <= sectionLevel && !isContainer);
-      const tag = isSection || isContainer ? 'h2' : (/reading|sources|anchors|questions|provocations/i.test(text) ? 'h4' : 'h3');
-      const stem = slugify(text);
+      const tag = isSection || isContainer ? 'h2' : (/^(readings|class plan)$|sources|anchors|questions|provocations|suggested readings|recommended readings/i.test(text) ? 'h4' : 'h3');
+      const session = text.match(/^session (\d+)\b/i);
+      const stem = session ? `session-${session[1]}` : slugify(text);
       const n = (used.get(stem) || 0) + 1;
       used.set(stem, n);
       const id = n > 1 ? `${stem}-${n}` : stem;
@@ -310,7 +333,7 @@
       old.replaceWith(next);
       if (isContainer) next.hidden = true;
       if (isSection) toc.push({ id, text });
-      if (isModule(text)) modules++;
+      if (isModule(text)) { modules++; unit = text.split(' ')[0].toLowerCase(); }
     }
 
     // Links: short labels for long URLs, repository links stay on this site.
@@ -331,20 +354,31 @@
       }
     }
 
-    // Count readings and add a "find a copy" search to each.
-    let readings = 0;
-    for (const li of root.querySelectorAll('ul.readings li, ol.readings li')) {
+    // Count readings, key each one for the checklist, and add a "find a copy" search.
+    const keys = [], seen = new Map();
+    let part = '';
+    for (const li of root.querySelectorAll('h2,h3,li')) {
+      if (li.tagName !== 'LI') { part = li.id; continue; }
       const list = li.closest('.readings[data-find]');
       if (!list || li.querySelector('ul,ol')) continue;
-      readings++;
+      // The key is the session or topic plus the reading's text, so ticks survive reordering.
+      const label = clean(li.textContent);
+      const stem = `${part}|${slugify(label)}`;
+      const nth = (seen.get(stem) || 0) + 1;
+      seen.set(stem, nth);
+      li.dataset.key = nth > 1 ? `${stem}-${nth}` : stem;
+      li.dataset.label = label;
+      keys.push(li.dataset.key);
       const copy = li.cloneNode(true);
       copy.querySelectorAll('a').forEach(a => a.remove());
       const citation = clean(copy.textContent)
         .replace(/\(For more.*$/i, '')
         .replace(/(OA version at|(also )?available( at)?)\s*:?/gi, '')
         .replace(/[\s,.:;(]+$/, '');
-      if (citation.length < 6) continue;
-      const find = el('a', { class: 'find', href: 'https://scholar.google.com/scholar?q=' + encodeURIComponent(citation.slice(0, 220)), title: 'Search Google Scholar for this reading' }, 'Find a copy');
+      if (citation.length < 6 || /^(course outline|class notes)/i.test(citation)) continue;
+      const legal = /\b(Act|Rules|Regulations?|Directions|Sanhita|Adhiniyam|Constitution|Directive|Convention|Scheme|notification|circular)\b|\sv\.?\s|\bIn Re\b/i.test(citation);
+      const search = legal ? 'https://www.google.com/search?q=' : 'https://scholar.google.com/scholar?q=';
+      const find = el('a', { class: 'find', href: search + encodeURIComponent(citation.slice(0, 220)), title: legal ? 'Search the web for this text' : 'Search Google Scholar for this reading' }, 'Find a copy');
       external(find);
       (li.querySelector(':scope > p:last-child') || li).append(find);
     }
@@ -353,16 +387,17 @@
     const entries = [];
     let section = { id: '', text: '' };
     for (const node of root.querySelectorAll('h2,h3,h4,li,p')) {
+      const starts = node.tagName === 'H2' || /^session-\d/.test(node.id);
       if (node.hidden || (node.tagName === 'P' && node.closest('li'))) continue;
       const copy = node.cloneNode(true);
       copy.querySelectorAll('ul,ol,.find,.permalink').forEach(x => x.remove());
       copy.querySelectorAll('li,p,br').forEach(x => x.append(' '));
       const text = clean(copy.textContent);
-      if (node.tagName === 'H2') section = { id: node.id, text };
+      if (starts) section = { id: node.id, text: text.replace(/\s*#$/, '') };
       if (text) entries.push({ id: section.id, section: section.text, text });
     }
 
-    return { html: root.innerHTML, toc, modules, readings, entries };
+    return { html: root.innerHTML, toc, modules, unit, readings: keys.length, keys, entries };
   }
 
   function load(course) {
@@ -376,6 +411,93 @@
     return cache.get(course.slug);
   }
 
+  /* ---------- reading checklist (saved in the student's own browser) ---------- */
+  function ticked(course) {
+    try { return new Set(JSON.parse(localStorage.getItem(`read:${course.slug}`) || '[]')); }
+    catch (e) { return new Set(); }
+  }
+  function saveTicks(course, set) {
+    try { localStorage.setItem(`read:${course.slug}`, JSON.stringify([...set])); return true; }
+    catch (e) { return false; }
+  }
+
+  function checklist(course, head, prose) {
+    const items = [...prose.querySelectorAll('li[data-key]')];
+    if (!items.length) return;
+    let done = ticked(course);
+
+    const count = el('strong', { role: 'status' });
+    const bar = el('progress', { max: items.length, value: 0, 'aria-label': 'Readings done' });
+    const next = el('button', { type: 'button' }, 'Next unread');
+    const clear = el('button', { type: 'button' }, 'Clear ticks');
+    const note = el('small', {}, 'Tick readings as you finish them. Ticks are saved in this browser only, so nobody else sees them and they do not move to another device.');
+    head.append(el('div', { class: 'progress' }, count, bar, next, clear, note));
+
+    // Which topic each reading sits under, for the counts in the contents list.
+    const topicOf = new Map();
+    let topic = '';
+    for (const node of prose.querySelectorAll('h2,li[data-key]')) {
+      if (node.tagName === 'H2') topic = node.id; else topicOf.set(node, topic);
+    }
+
+    function update() {
+      const n = items.filter(li => done.has(li.dataset.key)).length;
+      count.textContent = `${n} of ${items.length} readings done`;
+      bar.value = n;
+      next.disabled = n === items.length;
+      clear.disabled = n === 0;
+      for (const li of items) {
+        li.classList.toggle('done', done.has(li.dataset.key));
+        li.querySelector('input').checked = done.has(li.dataset.key);
+      }
+      for (const a of main.querySelectorAll('.toc a')) {
+        const mine = items.filter(li => topicOf.get(li) === a.dataset.id);
+        if (!mine.length) continue;
+        const text = `${mine.filter(li => done.has(li.dataset.key)).length}/${mine.length}`;
+        let badge = a.querySelector('.count');
+        if (!badge) { badge = el('span', { class: 'count' }); a.prepend(badge); }
+        badge.textContent = text;
+      }
+    }
+
+    for (const li of items) {
+      const box = el('input', { type: 'checkbox', 'aria-label': `Done: ${li.dataset.label}` });
+      box.addEventListener('change', () => {
+        done = ticked(course);          // pick up ticks made in another tab
+        if (box.checked) done.add(li.dataset.key); else done.delete(li.dataset.key);
+        if (!saveTicks(course, done)) note.textContent = 'This browser is not saving ticks, so they will be lost when you leave the page.';
+        update();
+      });
+      li.prepend(box);
+      li.parentElement.classList.add('checklist');
+    }
+
+    next.addEventListener('click', () => {
+      const li = items.find(item => !done.has(item.dataset.key));
+      if (!li) return;
+      li.scrollIntoView({ block: 'center' });
+      li.querySelector('input').focus({ preventScroll: true });
+    });
+
+    // Two clicks to clear, so one slip does not wipe a term's progress.
+    let armed;
+    clear.addEventListener('click', () => {
+      if (!armed) {
+        clear.textContent = 'Click again to clear';
+        armed = setTimeout(() => { armed = null; clear.textContent = 'Clear ticks'; }, 4000);
+        return;
+      }
+      clearTimeout(armed);
+      armed = null;
+      clear.textContent = 'Clear ticks';
+      done = new Set();
+      saveTicks(course, done);
+      update();
+    });
+
+    update();
+  }
+
   /* ---------- views ---------- */
   function home() {
     document.title = 'Open Law Syllabi · Anshuman Sahoo';
@@ -385,7 +507,11 @@
       const meta = el('span', { class: 'meta' }, c.url ? 'Opens in a new tab ↗' : (c.kind || ''));
       const card = el('a', { class: 'card', href: c.url || `#/${c.slug}` }, el('h3', {}, c.title), el('p', {}, c.blurb), meta);
       if (c.url) external(card);
-      else load(c).then(b => { meta.textContent = [c.kind, metaLine(b)].filter(Boolean).join(' · ') || 'Syllabus'; }).catch(() => {});
+      else load(c).then(b => {
+        const set = c.checklist ? ticked(c) : null;
+        const n = set ? b.keys.filter(k => set.has(k)).length : 0;
+        meta.textContent = [c.kind, metaLine(b), n && `${n} done`].filter(Boolean).join(' · ') || 'Syllabus';
+      }).catch(() => {});
       grids.get(c.group).append(el('li', {}, card));
     }
     const note = el('section', { class: 'note' });
@@ -458,6 +584,7 @@
       if (wide) layout.append(nav, article); else { head.after(nav); layout.append(article); }
     } else layout.append(article);
     main.replaceChildren(layout);
+    if (course.checklist) checklist(course, head, prose);
     scrollToAnchor(anchor);
     spy();
   }
