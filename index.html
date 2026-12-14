@@ -111,6 +111,7 @@
   .prose ul, .prose ol { padding-left: 1.35rem; margin: .5rem 0 1rem; }
   .prose li { margin-bottom: .3rem; }
   .prose li > p { margin: 0 0 .3rem; }
+  .prose .gloss { display: block; margin-top: .1rem; color: var(--muted); font-size: .9em; }
   .prose ul.readings, .prose ol.readings { border-left: 3px solid var(--accent-soft); padding-left: 2rem; font-size: .95rem; }
   .prose .find { font: 500 .76rem var(--sans); white-space: nowrap; margin-left: .5rem; text-decoration: none; border: 1px solid var(--line); border-radius: 99px; padding: .08rem .55rem; }
   .prose .find:hover { border-color: var(--accent); }
@@ -223,8 +224,8 @@
       blurb: 'Legal systems as complex adaptive and autopoietic systems, with tools to study them.' },
     { slug: 'legal-research-methodology', group: 'Research', file: 'Legal-Research-Methodology.md', title: 'Legal Research Methodology',
       blurb: 'The art and craft of legal research: planning, evidencing, writing and research tools.' },
-    { slug: 'theorizing-research', group: 'Research', url: 'https://anshuman-law.github.io/res-phil/', title: 'Theorizing Research: Epistemology, Method, and Critique',
-      blurb: 'Published as its own page.' }
+    { slug: 'theorizing-research', group: 'Research', file: 'Theorizing-Research.md', title: 'Theorizing Research: Epistemology, Method, and Critique',
+      blurb: 'How knowledge is made, justified and contested: from Aristotle and the pragmatists to standpoint theory and legal scholarship.' }
   ];
 
   const REPO = 'https://github.com/anshuman-law/law-syllabi';
@@ -361,15 +362,25 @@
       if (li.tagName !== 'LI') { part = li.id; continue; }
       const list = li.closest('.readings[data-find]');
       if (!list || li.querySelector('ul,ol')) continue;
+      // A line after a break (a backslash at the end of the line in Markdown) is a note on the reading, not part of its citation.
+      const br = li.querySelector(':scope > br, :scope > p > br');
+      let gloss = null;
+      if (br) {
+        gloss = el('span', { class: 'gloss' });
+        while (br.nextSibling) gloss.append(br.nextSibling);
+        if (clean(gloss.textContent)) br.replaceWith(gloss); else gloss = null;
+      }
+      const head = li.cloneNode(true);
+      head.querySelectorAll('.gloss').forEach(g => g.remove());
       // The key is the session or topic plus the reading's text, so ticks survive reordering.
-      const label = clean(li.textContent);
+      const label = clean(head.textContent);
       const stem = `${part}|${slugify(label)}`;
       const nth = (seen.get(stem) || 0) + 1;
       seen.set(stem, nth);
       li.dataset.key = nth > 1 ? `${stem}-${nth}` : stem;
       li.dataset.label = label;
       keys.push(li.dataset.key);
-      const copy = li.cloneNode(true);
+      const copy = head.cloneNode(true);
       copy.querySelectorAll('a').forEach(a => a.remove());
       const citation = clean(copy.textContent)
         .replace(/\(For more.*$/i, '')
@@ -380,7 +391,8 @@
       const search = legal ? 'https://www.google.com/search?q=' : 'https://scholar.google.com/scholar?q=';
       const find = el('a', { class: 'find', href: search + encodeURIComponent(citation.slice(0, 220)), title: legal ? 'Search the web for this text' : 'Search Google Scholar for this reading' }, 'Find a copy');
       external(find);
-      (li.querySelector(':scope > p:last-child') || li).append(find);
+      if (gloss) gloss.before(find);
+      else (li.querySelector(':scope > p:last-child') || li).append(find);
     }
 
     // Search index.
